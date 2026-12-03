@@ -38,7 +38,14 @@ def read_snapshot(path, *, now, max_age):
             if key in snapshot and not isinstance(snapshot[key], dict):
                 raise ValueError("invalid service counters")
         progress = snapshot.get("processed_at_ns", snapshot.get("received_at_ns", 0))
-        if type(progress) is not int or not 0 <= now - progress / 1e9 <= max_age:
+        # A worker in "waiting" with a fresh snapshot is alive but simply has no
+        # input to process (e.g. row builder once empty batches are filtered out
+        # upstream). A genuinely stuck worker sits in a working state and is still
+        # flagged. Snapshot freshness is already enforced above.
+        idle = snapshot.get("state") == "waiting"
+        if type(progress) is not int or (
+            not idle and not 0 <= now - progress / 1e9 <= max_age
+        ):
             raise ValueError("service has no recent completed work")
         # NaN/Infinity must never enter health wire metadata.
         json.dumps(snapshot, allow_nan=False)
