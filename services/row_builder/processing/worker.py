@@ -93,6 +93,10 @@ class Inbox:
     def reject(self, camera_id):
         self.queues[camera_id].reject()
 
+    def skipped(self, key):
+        # Diagnostic (no-buffer) mode: empty-batch filtering keeps no durable counter.
+        pass
+
     def pop(self, stop=None):
         with self.ready:
             while stop is None or not stop.is_set():

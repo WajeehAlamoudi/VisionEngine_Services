@@ -46,6 +46,12 @@ class Subscriber(threading.Thread):
                                     else alerts.decode(parts)
                                 )
                                 self.builder.validate_input(batch)
+                                if source.kind == "event.v1" and not batch["events"]:
+                                    self.inbox.skipped(key)
+                                    continue
+                                if source.kind == "alert.v1" and not batch["alerts"]:
+                                    self.inbox.skipped(key)
+                                    continue
                                 ready.append((key, batch, parts[1]))
                             except (ValueError, TypeError, KeyError, UnicodeError):
                                 self.inbox.reject(key)

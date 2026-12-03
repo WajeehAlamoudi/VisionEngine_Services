@@ -37,7 +37,7 @@ class Journal:
         self.input_space = threading.Event()
         self.max_items, self.max_bytes = max_items, max_bytes
         self.connection = sqlite3.connect(
-            self.path, check_same_thread=False, timeout=10
+            self.path, check_same_thread=False, timeout=40
         )
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")

@@ -18,9 +18,12 @@ class DurableInbox:
         self.blocked = None
         self.received = dict.fromkeys(inputs, 0)
         self.rejected = dict.fromkeys(inputs, 0)
+        self.skipped_empty = dict.fromkeys(inputs, 0)
         # Each connection has one active owner: subscriber, worker, or monitor.
+        # Busy timeout (40s) rides out NVMe I/O stalls (kernel io_timeout=30s)
+        # instead of raising "database is locked" and crashing the service.
         self.writer, self.reader, self.monitor = [
-            sqlite3.connect(journal.path, check_same_thread=False, timeout=10)
+            sqlite3.connect(journal.path, check_same_thread=False, timeout=40)
             for _ in range(3)
         ]
         self.writer.execute("PRAGMA synchronous=FULL")
@@ -109,6 +112,12 @@ class DurableInbox:
         with self.lock:
             self.rejected[key] += 1
 
+    def skipped(self, key):
+        # Empty event/alert batches are filtered upstream (subscriber) before they
+        # reach the durable inbox; count them so logs still show inbound traffic.
+        with self.lock:
+            self.skipped_empty[key] = self.skipped_empty.get(key, 0) + 1
+
     def snapshot(self):
         usage = {
             key: (count, size)
@@ -124,6 +133,7 @@ class DurableInbox:
                     "queued_bytes": usage.get(key, (0, 0))[1],
                     "dropped_total": 0,
                     "rejected_total": self.rejected.get(key, 0),
+                    "skipped_empty_total": self.skipped_empty.get(key, 0),
                     "capacity_wait": self.blocked == key,
                 }
                 for key in self.received.keys() | usage.keys()
