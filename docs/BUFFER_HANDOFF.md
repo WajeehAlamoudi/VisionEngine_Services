@@ -123,6 +123,16 @@ PUB/SUB queues can still drop before producer journaling when its own bounded
 journal is full. End-to-end losslessness would require a separate upstream
 durability/backpressure design.
 
+Two measures reduce storage pressure and its failure mode. Event and alert
+batches with no items never reach the durable inbox: the row-builder subscriber
+drops them (counted as `skipped_empty_total`), since they build no rows, which
+removes the bulk of fsync traffic on idle frames. The inbox and journal SQLite
+connections use a 40-second busy timeout so a storage stall longer than the
+kernel's I/O timeout is waited out and retried instead of raising "database is
+locked" and restarting the service. When the empty filter leaves the row builder
+idle, the monitor treats a fresh snapshot in the `waiting` state as alive, so an
+idle-but-responsive worker is not reported degraded.
+
 For the agreed development reset, deploy matching row-builder/buffer code with
 fresh **both** buffer and producer-journal storage. Old buffer v1/v2 files and
 nonempty legacy journals are refused. No automatic reset/migration is included;

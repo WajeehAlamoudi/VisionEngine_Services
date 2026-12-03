@@ -51,8 +51,10 @@ The generated service uses a single SQLite database at `/delivery/pending.db`
 on the `delivery_row_builder` volume. Delivery proceeds in three steps.
 
 1. The subscriber validates each event, alert or health message and commits its
-   original JSON bytes to `incoming`. Messages ready in the same socket poll
-   share a commit. The subscriber never waits to fill a group.
+   original JSON bytes to `incoming`. Event and alert batches that carry no items
+   build no rows, so the subscriber drops them before the commit and counts them
+   as `skipped_empty_total`; health messages are always committed. Messages ready
+   in the same socket poll share a commit. The subscriber never waits to fill a group.
 2. The worker reads inputs in receipt order and builds rows outside a database
    transaction. One transaction inserts the exact nonempty output into `pending`,
    records the input sequence and removes the input. A failure rolls back these
@@ -65,7 +67,10 @@ on the `delivery_row_builder` volume. Delivery proceeds in three steps.
 
 The subscriber has its own SQLite connection. WAL permits simultaneous reads and
 writes. FULL synchronization covers both input and output commits. SQLite
-serializes write transactions. Row mapping and buffer RPC run outside them.
+serializes write transactions. Row mapping and buffer RPC run outside them. Each
+connection uses a 40-second busy timeout so a transient storage stall (for
+example an NVMe I/O pause longer than the kernel's own timeout) is waited out and
+retried rather than surfaced as "database is locked" and crashing the service.
 
 Existing journals from the current buffer protocol acquire the inbox tables on
 startup and continue draining saved outputs with their original identities.
